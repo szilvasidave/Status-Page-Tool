@@ -722,7 +722,8 @@ Entra ID P1 or P2 to assign groups to an application.
    click **Test Connection** (Entra ID looks up a user that does not exist
    and expects an empty answer) and then **Create**. If Entra ID reaches the
    server under another name than the base URL, enter that name followed by
-   `/scim/v2` as Tenant URL.
+   `/scim/v2` as Tenant URL. If the test fails, see
+   [If Test Connection fails](#if-test-connection-fails).
 4. **Groups.** Under **Users and groups → Add user/group** assign the groups
    whose members the status page should know, with the provisioning scope
    *Sync only assigned users and groups*. Assigning groups requires Microsoft
@@ -797,6 +798,47 @@ requires Microsoft Entra ID P1. In step 2 add the gallery application
 started**, the mode **Automatic**, install and assign the agent under
 **On-Premises Connectivity**, and then enter the Tenant URL and the token as
 above.
+
+### If Test Connection fails
+
+The error names the status code that Entra ID got. To see the whole answer,
+send a request like Entra ID's from outside your network, e.g. in Azure Cloud
+Shell (in Windows PowerShell type `curl.exe`). Any token will do:
+
+```bash
+curl -i -H "Authorization: Bearer test" "https://status.example.com/scim/v2/Users?filter=userName%20eq%20%22test%22"
+```
+
+When the request reaches the status page, it answers `401` with its own
+message (`The bearer token is not valid. …`, or that provisioning is off) and
+logs `SCIM request rejected` in `statuspage.log`. With the token from Admin →
+Settings it answers `200 OK` with an empty list (`"totalResults":0`). A
+`401` in Test Connection therefore means that the Secret Token is not the
+current token, or that provisioning is off. Other answers come from something
+in front of the status page:
+
+- **`302 (Found)` or another redirect.** The status page does not redirect
+  requests to the Tenant URL, and Entra ID does not follow redirects. The
+  `Location` header in the answer shows where they are sent:
+  - **A sign-in page**, e.g. `https://login.microsoftonline.com/…` from
+    Microsoft Entra application proxy with pre-authentication, or the sign-in
+    of a reverse proxy, firewall or load balancer: publish the paths starting
+    with `/scim/v2/` without sign-in. With application proxy, add a second
+    application whose internal and external URLs end in `/scim/v2/`, with the
+    pre-authentication *Passthrough*; application proxy uses the application
+    with the most specific path.
+  - **Another site**, e.g. the company's website: on the internet the name
+    leads to another server. Publish the status page under that name, or use
+    the provisioning agent.
+- **No answer, or a certificate error:** a firewall keeps Entra ID out (allow
+  the AzureActiveDirectory service tag), or the certificate does not match
+  the name, has expired or is sent without its intermediate certificates.
+- **`404`:** the request does not reach `/scim/v2` of the status page. Check
+  the Tenant URL (`<Base URL>/scim/v2`) and the rules of a reverse proxy.
+
+If the status page answers as expected from outside but Test Connection still
+fails, the device in front of it treats Entra ID's addresses differently, e.g.
+with rules by country.
 
 ### What provisioning changes
 
